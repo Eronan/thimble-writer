@@ -169,6 +169,8 @@ export function useStoryWriter() {
     Object.assign(draft, structuredClone(defaults), parsed)
     // Pending character proposals refer to the old entries.
     clearEvolution()
+    // Pending summary re-map proposals refer to the old sections.
+    clearRemap()
     // Validate collections separately so older drafts can be upgraded safely.
     if (!draft.chapters.length) {
       draft.chapters = structuredClone(defaults.chapters)
@@ -260,7 +262,17 @@ export function useStoryWriter() {
     }
   }
 
-  const { summarizing, summarizeOlderSections, resummarizeAllSections } = useStorySummaries({
+  const {
+    summarizing,
+    summarizeOlderSections,
+    resummarizeAllSections,
+    remapProposals,
+    canUndoRemap,
+    planRemap,
+    applyRemap,
+    undoRemap,
+    clearRemap,
+  } = useStorySummaries({
     draft,
     chapter: activeChapter,
     generating,
@@ -328,6 +340,7 @@ export function useStoryWriter() {
     proofreading,
     error,
     status,
+    items: contextItems,
   })
   const {
     busy: loreGenerationBusy,
@@ -766,6 +779,12 @@ export function useStoryWriter() {
     refreshModels,
     summarizeOlderSections,
     resummarizeAllSections,
+    remapProposals,
+    canUndoRemap,
+    planRemap,
+    applyRemap,
+    undoRemap,
+    clearRemap,
     evolving,
     evolutionProgress,
     evolutionNote,

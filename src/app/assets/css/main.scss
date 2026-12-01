@@ -819,6 +819,111 @@ button:disabled {
   cursor: default;
   opacity: 0.5;
 }
+.memory-remap-hint {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid #e3d3c3;
+  border-radius: 8px;
+  background: rgba(170, 121, 86, 0.08);
+}
+.memory-remap-hint p,
+.memory-remap-undo {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.memory-remap-hint .summarize-button {
+  margin: 0;
+}
+.memory-remap-undo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.memory-remap-undo button {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 10px;
+}
+.remap-badge {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.remap-badge-confident {
+  background: rgba(77, 118, 90, 0.17);
+  color: var(--green-dark);
+}
+.remap-badge-changed {
+  background: rgba(170, 121, 86, 0.18);
+  color: #aa7956;
+}
+.remap-badge-lost {
+  background: rgba(184, 76, 76, 0.15);
+  color: #b84c4c;
+}
+.remap-summary {
+  margin: 6px 0;
+  font-family: "Newsreader", serif;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.remap-excerpt {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.remap-excerpt-label {
+  margin-right: 5px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.remap-choice {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+.remap-choice select {
+  padding: 6px 8px;
+  border: 1px solid #e5e7df;
+  border-radius: 5px;
+  background: var(--paper);
+  color: #596357;
+  font-size: 11px;
+}
+.remap-review {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 9px;
+}
+.remap-review .memory-list {
+  flex: 1;
+}
+.remap-footer {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+.remap-footer .summarize-button {
+  margin: 0;
+}
 .memory-list {
   display: flex;
   min-height: 0;

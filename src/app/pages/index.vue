@@ -21,6 +21,12 @@ const {
   refreshModels,
   summarizeOlderSections,
   resummarizeAllSections,
+  remapProposals,
+  canUndoRemap,
+  planRemap,
+  applyRemap,
+  undoRemap,
+  clearRemap,
   evolving,
   evolutionProgress,
   evolutionNote,
@@ -329,13 +335,19 @@ function changeChapter(id: string) {
         >
           <StoryMemory
             v-model="activeChapter.summaries"
+            v-model:remap="remapProposals"
             :story="activeChapter.story"
             :busy="summarizing || generating || revisingFeedback"
             :model-available="Boolean(draft.model)"
             :active-summary-id="activeSummaryId"
             :visible="activeSideTab === 'memory'"
+            :can-undo-remap="canUndoRemap"
             @summarize="summarizeOlderSections()"
             @resummarize="resummarizeAllSections()"
+            @remap-plan="planRemap"
+            @remap-apply="applyRemap"
+            @remap-clear="clearRemap"
+            @remap-undo="undoRemap"
             @remove="removeSummary"
             @hover="activeSummaryId = $event"
           />

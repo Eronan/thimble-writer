@@ -5,7 +5,7 @@ import {
   allChapterStructureBudget,
   chapterSynopsisBudget,
   SUMMARY_REPLY_TOKENS,
-  summarySourceBudget,
+  summaryRequestBudget,
 } from '~/utils/contextBudget'
 import {
   buildAllChapterStructureContext,
@@ -13,7 +13,18 @@ import {
   chapterStructureResponseFormat,
   parseChapterStructureResponse,
 } from '~/utils/chapterSynopsis'
-import { formatLoreForPrompt } from '~/utils/loreWorkspace'
+import {
+  chapterDigestMergeSystem,
+  chapterSynopsisSystem,
+  groupLines,
+  makeSynopsisMessages,
+  planChapterDigest,
+} from '~/utils/chapterDigest'
+import { formatLoreForPrompt, type ContextItem } from '~/utils/loreWorkspace'
+import { narratorReference } from '~/utils/narrator'
+import { reattachConfidentSections } from '~/utils/summaryRemap'
+import type { StorySectionSummary } from '~/utils/storySections'
+import { useSectionSummarizer } from './useSectionSummarizer'
 
 type ChapterSynopsisOptions = {
   draft: Draft
@@ -24,21 +35,12 @@ type ChapterSynopsisOptions = {
   proofreading: Ref<boolean>
   error: Ref<string>
   status: Ref<string>
+  // Every lore entry, for the model to pick from when naming people and places in the synopsis.
+  items: Readonly<Ref<ContextItem[]>>
 }
 
-const chapterSynopsisSystem = 'Write a concise chapter synopsis in past tense, naming the important characters, events, and changes. Return only the synopsis.'
 const chapterStructureSystem = 'Create a detailed, actionable story structure for one chapter, written as a chapter synopsis in past tense. Include the opening situation, major events in order, the central conflict, a meaningful turning point or climax, and the outcome or transition. Name important characters and concrete changes, with enough detail to guide drafting. Return only the structure.'
 const allChapterStructureSystem = 'Return a JSON object with a chapters array. Each item must contain a title and a detailed synopsis. Preserve existing chapter order and return an item for each existing chapter; append additional chapters only when required by the story. Keep each synopsis actionable, in past tense, and describe major events, conflict, turning point, and outcome. Follow the user’s structure direction.'
-const storyChunkSystem = 'Summarize this story passage in one or two concise sentences. Preserve the important characters, events, and changes. Return only the summary.'
-
-function splitText(text: string, maxChars: number): string[] {
-  const chunks: string[] = []
-  for (let offset = 0; offset < text.length; offset += maxChars) {
-    chunks.push(text.slice(offset, offset + maxChars))
-  }
-  return chunks
-}
-
 export function useChapterSynopsis(options: ChapterSynopsisOptions) {
   const fixingSynopsis = ref(false)
   const generatingSynopsisId = ref<string | null>(null)
@@ -55,7 +57,9 @@ export function useChapterSynopsis(options: ChapterSynopsisOptions) {
     proofreading,
     error,
     status,
+    items,
   } = options
+  const summarizer = useSectionSummarizer({ draft, chapter, status, items })
 
   function canStart() {
     if (busy.value || generating.value || summarizing.value || revisingFeedback.value || proofreading.value) return false
@@ -66,6 +70,10 @@ export function useChapterSynopsis(options: ChapterSynopsisOptions) {
     return true
   }
 
+  // Rebuilds the chapter synopsis from what the chapter already says about itself: the section
+  // summaries it has (which were written with lore context), plus fresh summaries only for text no
+  // summary covers. The synopsis call then gets the same reference block (who is narrating, the
+  // relevant lore) so names stay right and "the narrator" gives way to a name.
   async function fixChapterSynopsis() {
     if (!canStart()) return
     if (!chapter.value.story.trim()) {
@@ -74,37 +82,60 @@ export function useChapterSynopsis(options: ChapterSynopsisOptions) {
     }
     fixingSynopsis.value = true
     error.value = ''
-    status.value = 'Summarizing this chapter…'
+    status.value = 'Reading this chapter…'
     try {
+      const story = chapter.value.story
       const { inputChars, outputTokens } = chapterSynopsisBudget(draft.numCtx)
-      const sourceBudget = Math.max(1, Math.min(
-        summarySourceBudget(draft.numCtx),
-        inputChars - chapterSynopsisSystem.length - 120,
-      ))
-      const finalInputBudget = inputChars - chapterSynopsisSystem.length - 120
-      const chunks = splitText(chapter.value.story, sourceBudget)
-      if (chunks.length === 1) {
-        const synopsis = await ollamaClient.chat({
-          label: 'Chapter synopsis (from text)',
-          model: draft.model,
-          options: ollamaRequestOptions(draft, {
-            temperature: 0.2,
-            maxTokens: outputTokens,
-            repeatPenalty: null,
-          }),
-          messages: [
-            { role: 'system', content: chapterSynopsisSystem },
-            { role: 'user', content: `Chapter story:\n${chunks[0]}` },
-          ],
-        })
-        if (!synopsis.trim()) throw new Error('Ollama returned an empty chapter synopsis.')
-        chapter.value.synopsis = synopsis.trim()
-      } else {
-        let summaries: string[] = []
-        for (const [index, chunk] of chunks.entries()) {
-          status.value = `Summarizing story passages (${index + 1}/${chunks.length})…`
+      const budget = summaryRequestBudget(draft.numCtx)
+
+      // Lightly edited sections keep their summaries, so only genuinely new text is summarized.
+      reattachConfidentSections(story, chapter.value.summaries)
+      const pieces = planChapterDigest(story, chapter.value.summaries, budget.sourceChars)
+      const uncovered = pieces.filter(piece => piece.kind === 'text').length
+
+      // Fresh summaries for uncovered text, in story order, each seeing the summaries before it.
+      // They are used for this synopsis only: the newest paragraphs are deliberately left out of
+      // the saved section summaries so the writer keeps seeing them verbatim.
+      const working: StorySectionSummary[] = chapter.value.summaries.map(item => ({ ...item }))
+      let digest: string[] = []
+      let pickFailures = 0
+      let written = 0
+      for (const piece of pieces) {
+        if (piece.kind === 'summary') {
+          digest.push(`- ${piece.summary}`)
+          continue
+        }
+        written++
+        const result = await summarizer.summarizeSection(
+          story,
+          { text: piece.text, start: piece.start },
+          working,
+          budget,
+          `Summarizing uncovered text (${written} of ${uncovered})`,
+        )
+        if (result.pickFailed) pickFailures++
+        working.push({ id: `digest-${written}`, source: piece.text, summary: result.summary })
+        digest.push(`- ${result.summary}`)
+      }
+
+      // A very long chapter may have more summaries than the synopsis call can hold: condense
+      // consecutive batches (names and order preserved) until it fits.
+      const narrator = narratorReference(story, draft.characters)
+      const referenceBudget = Math.floor(inputChars * 0.2)
+      const digestBudget = inputChars - chapterSynopsisSystem.length - referenceBudget - 200
+      if (digestBudget < 300) {
+        throw new Error('The context window is too small to write a chapter synopsis from summaries. Increase the context size.')
+      }
+      while (digest.join('\n').length > digestBudget) {
+        const batches = groupLines(digest, inputChars - chapterDigestMergeSystem.length - 200)
+        if (batches.length >= digest.length) {
+          throw new Error('Could not condense the chapter summaries to fit the model context.')
+        }
+        const merged: string[] = []
+        for (const [index, batch] of batches.entries()) {
+          status.value = `Condensing chapter summaries (${index + 1}/${batches.length})…`
           const response = await ollamaClient.chat({
-            label: 'Chapter summary (chunk)',
+            label: 'Chapter summary (merge)',
             model: draft.model,
             options: ollamaRequestOptions(draft, {
               temperature: 0.2,
@@ -112,71 +143,52 @@ export function useChapterSynopsis(options: ChapterSynopsisOptions) {
               repeatPenalty: null,
             }),
             messages: [
-              { role: 'system', content: storyChunkSystem },
-              { role: 'user', content: `Story passage:\n${chunk}` },
+              { role: 'system', content: chapterDigestMergeSystem },
+              { role: 'user', content: `${narrator.line ? `${narrator.line}\n\n` : ''}Summaries:\n${batch.join('\n')}` },
             ],
           })
           if (!response.trim()) throw new Error('Ollama returned an empty story summary.')
-          summaries.push(response.trim())
+          merged.push(`- ${response.replace(/\s+/g, ' ').trim()}`)
         }
-
-        const reductionBudget = inputChars - storyChunkSystem.length - 120
-        while (summaries.join('\n\n').length > finalInputBudget) {
-          const groups: string[][] = []
-          let group: string[] = []
-          let groupChars = 0
-          for (const summary of summaries) {
-            const addition = summary.length + (group.length ? 2 : 0)
-            if (group.length && groupChars + addition > reductionBudget) {
-              groups.push(group)
-              group = []
-              groupChars = 0
-            }
-            group.push(summary)
-            groupChars += summary.length + (group.length > 1 ? 2 : 0)
-          }
-          if (group.length) groups.push(group)
-          if (groups.length >= summaries.length) {
-            throw new Error('Could not reduce the chapter story summaries to fit the model context.')
-          }
-          const next: string[] = []
-          for (const [index, batch] of groups.entries()) {
-            status.value = `Summarizing story passages (${index + 1}/${groups.length})…`
-            const response = await ollamaClient.chat({
-              label: 'Chapter summary (merge)',
-              model: draft.model,
-              options: ollamaRequestOptions(draft, {
-                temperature: 0.2,
-                maxTokens: SUMMARY_REPLY_TOKENS,
-                repeatPenalty: null,
-              }),
-              messages: [
-                { role: 'system', content: storyChunkSystem },
-                { role: 'user', content: `Story passages:\n${batch.join('\n\n')}` },
-              ],
-            })
-            if (!response.trim()) throw new Error('Ollama returned an empty story summary.')
-            next.push(response.trim())
-          }
-          summaries = next
-        }
-        const synopsis = await ollamaClient.chat({
-          label: 'Chapter synopsis (from summaries)',
-          model: draft.model,
-          options: ollamaRequestOptions(draft, {
-            temperature: 0.2,
-            maxTokens: outputTokens,
-            repeatPenalty: null,
-          }),
-          messages: [
-            { role: 'system', content: chapterSynopsisSystem },
-            { role: 'user', content: `Summaries of this chapter's story:\n${summaries.join('\n\n')}` },
-          ],
-        })
-        if (!synopsis.trim()) throw new Error('Ollama returned an empty chapter synopsis.')
-        chapter.value.synopsis = synopsis.trim()
+        digest = merged
       }
-      status.value = 'Chapter synopsis updated from this chapter’s story'
+
+      // Who and what the whole chapter involves: one more pick, over the digest.
+      status.value = 'Choosing context for the synopsis…'
+      let picked: ContextItem[] = []
+      try {
+        const digestText = digest.join('\n')
+        const pickable = Math.floor(inputChars * 0.4)
+        picked = await summarizer.pickReference(
+          digestText.length > pickable ? digestText.slice(0, pickable) : digestText,
+          [],
+        )
+      } catch {
+        pickFailures++
+      }
+      // The synopsis being replaced is not reference: it may be the very thing that is wrong.
+      const reference = summarizer.buildReference(story, picked, referenceBudget, '')
+
+      status.value = 'Writing the chapter synopsis…'
+      const synopsis = await ollamaClient.chat({
+        label: 'Chapter synopsis (from summaries)',
+        model: draft.model,
+        options: ollamaRequestOptions(draft, {
+          temperature: 0.2,
+          maxTokens: outputTokens,
+          repeatPenalty: null,
+        }),
+        messages: makeSynopsisMessages(digest, reference),
+      })
+      if (!synopsis.trim()) throw new Error('Ollama returned an empty chapter synopsis.')
+      chapter.value.synopsis = synopsis.trim()
+
+      const warning = summarizer.narratorWarning(story)
+      const notes = [
+        written ? `${written} uncovered passage${written === 1 ? '' : 's'} summarized` : 'built from existing summaries',
+        pickFailures ? `context pick failed ${pickFailures} time${pickFailures === 1 ? '' : 's'}; those steps used no lore` : '',
+      ].filter(Boolean)
+      status.value = `Chapter synopsis updated (${notes.join('; ')})${warning ? `. ${warning}` : ''}`
     } catch (cause) {
       error.value = cause instanceof Error ? `Could not fix chapter synopsis: ${cause.message}` : 'Could not fix chapter synopsis.'
       status.value = ''
