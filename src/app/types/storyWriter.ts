@@ -33,6 +33,8 @@ export type Draft = {
   mode: PromptMode
   temperature: number
   maxTokens: number
+  // Paragraphs to write per "Write next"; 0 lets the model run until it stops or hits Max tokens.
+  paragraphsToWrite: number
   numCtx: number
   repeatPenalty: number
   writerParagraphs: number

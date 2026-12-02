@@ -1,3 +1,4 @@
+import { normalizeParagraphCount } from './paragraphLimit.ts'
 import { ollamaRequestOptions, type OllamaChatMessage, type OllamaRequestOptions, type OllamaSettings } from '../clients/ollamaClient.ts'
 import { summarySystem } from './storySummary.ts'
 import { locateSection, paragraphsWithOffsets, type StoryParagraph, type StorySectionSummary } from './storySections.ts'
@@ -47,6 +48,8 @@ type StoryRequestInput = OllamaSettings & {
   mode: StoryPromptMode
   prompt: string
   story: string
+  // How many paragraphs to write; 0 or missing leaves the length to the model.
+  paragraphs?: number
 }
 
 export type StoryRequest =
@@ -210,14 +213,24 @@ function buildStoryText(
   return text
 }
 
+const paragraphWord = (count: number) => (count === 1 ? 'paragraph' : 'paragraphs')
+
 export function makeStoryRequest(input: StoryRequestInput, context: StoryContext): StoryRequest {
   const options = ollamaRequestOptions(input)
+  // The app also stops generation at this many paragraphs, so these instructions are guidance
+  // that helps the passage end naturally rather than something the model must get exactly right.
+  const paragraphs = normalizeParagraphCount(input.paragraphs)
+  const more = paragraphs - 1
   const system = [
     'You are a fiction co-writer. Continue the story in the same voice and tense.',
     'Write only story text, with no notes, titles, or commentary.',
     context.continueCurrentParagraph
-      ? 'Continue directly from the story’s final character and remain in the current paragraph. Do not start a new paragraph.'
-      : '',
+      ? paragraphs > 1
+        ? `Continue directly from the story’s final character to finish the current paragraph, then write ${more} more ${paragraphWord(more)}, then stop. Start each paragraph on a new line.`
+        : 'Continue directly from the story’s final character and remain in the current paragraph. Do not start a new paragraph.'
+      : paragraphs
+        ? `Write exactly ${paragraphs} ${paragraphWord(paragraphs)}, then stop. Start each paragraph on a new line.`
+        : '',
     context.lore ? `Lore and story facts:\n${context.lore}` : '',
     context.chapterSynopsis ? `Current chapter synopsis:\n${context.chapterSynopsis}` : '',
     // Summaries are memory for older events, not canonical prose to continue or rewrite. Plain
@@ -231,7 +244,13 @@ export function makeStoryRequest(input: StoryRequestInput, context: StoryContext
       context.chapterSynopsis ? `[Current chapter synopsis]\n${context.chapterSynopsis}` : '',
       context.summaries ? `[Story memory]\n${context.summaries}` : '',
       input.prompt.trim() ? `[Next prompt: ${input.prompt.trim()}]` : '',
-      context.continueCurrentParagraph ? '[Continue on the same line and in the same paragraph.]' : '',
+      context.continueCurrentParagraph
+        ? paragraphs > 1
+          ? `[Continue on the same line, finish the current paragraph, then write ${more} more ${paragraphWord(more)}.]`
+          : '[Continue on the same line and in the same paragraph.]'
+        : paragraphs
+          ? `[Write exactly ${paragraphs} ${paragraphWord(paragraphs)}.]`
+          : '',
       context.story ? `[Story text kept verbatim]\n${context.story}` : '',
     ].filter(Boolean).join('\n\n')
     return { kind: 'generate', prompt, options }
@@ -241,13 +260,21 @@ export function makeStoryRequest(input: StoryRequestInput, context: StoryContext
     context.story ? `Story text kept verbatim:\n${context.story}` : '',
     input.prompt.trim()
       ? context.continueCurrentParagraph
-        ? `Continue directly from the final character and stay in the same paragraph, then follow this direction: ${input.prompt.trim()}`
-        : `Write the next part of the story. What happens next: ${input.prompt.trim()}`
+        ? paragraphs > 1
+          ? `Continue directly from the final character, finish the current paragraph, and write ${more} more ${paragraphWord(more)}, following this direction: ${input.prompt.trim()}`
+          : `Continue directly from the final character and stay in the same paragraph, then follow this direction: ${input.prompt.trim()}`
+        : `Write the next part of the story${paragraphs ? ` in ${paragraphs} ${paragraphWord(paragraphs)}` : ''}. What happens next: ${input.prompt.trim()}`
       : context.continueCurrentParagraph
-        ? 'Continue directly from the final character and stay in the same paragraph.'
+        ? paragraphs > 1
+          ? `Continue directly from the final character, finish the current paragraph, and write ${more} more ${paragraphWord(more)}.`
+          : 'Continue directly from the final character and stay in the same paragraph.'
         : input.story.trim()
-          ? 'Continue the story with the next paragraph.'
-          : 'Write the opening paragraph of the story.',
+          ? paragraphs > 1
+            ? `Continue the story with the next ${paragraphs} paragraphs.`
+            : 'Continue the story with the next paragraph.'
+          : paragraphs > 1
+            ? `Write the opening ${paragraphs} paragraphs of the story.`
+            : 'Write the opening paragraph of the story.',
   ].filter(Boolean).join('\n\n')
 
   return {

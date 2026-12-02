@@ -2084,6 +2084,19 @@ h1 {
 .context-preview-error {
   color: #a44c42;
 }
+.composer-length select {
+  padding: 8px 10px;
+  border: 1px solid #e5e7df;
+  border-radius: 6px;
+  background: var(--paper);
+  color: #596357;
+  cursor: pointer;
+  font-size: 12px;
+}
+.composer-length select:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
 .composer-footer {
   display: flex;
   min-height: 39px;

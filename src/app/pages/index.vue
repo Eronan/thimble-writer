@@ -297,6 +297,7 @@ function changeChapter(id: string) {
         />
         <PromptComposer
           v-model="draft.prompt"
+          v-model:paragraphs="draft.paragraphsToWrite"
           :error="error"
           :status="status"
           :generating="generating"

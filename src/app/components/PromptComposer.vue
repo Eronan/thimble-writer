@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { MAX_PARAGRAPHS_TO_WRITE } from '~/utils/paragraphLimit'
+
 defineProps<{
   error: string
   status: string
@@ -26,6 +28,8 @@ defineProps<{
 }>()
 
 const prompt = defineModel<string>({ required: true })
+// Paragraphs to write; 0 is automatic.
+const paragraphs = defineModel<number>('paragraphs', { required: true })
 const emit = defineEmits<{ write: [] }>()
 </script>
 
@@ -81,6 +85,20 @@ const emit = defineEmits<{ write: [] }>()
       <span class="shortcut">⌘ / Ctrl + Enter to write</span>
       <p v-if="error" class="error-message" role="alert">{{ error }}</p>
       <p v-else class="status-message" aria-live="polite">{{ status }}</p>
+      <label class="composer-length">
+        <span class="sr-only">Paragraphs to write</span>
+        <select
+          v-model.number="paragraphs"
+          :disabled="generating"
+          aria-label="Paragraphs to write"
+          title="Stops after this many paragraphs, or at Max tokens if that comes first"
+        >
+          <option :value="0">Length: auto</option>
+          <option v-for="count in MAX_PARAGRAPHS_TO_WRITE" :key="count" :value="count">
+            {{ count }} paragraph{{ count === 1 ? '' : 's' }}
+          </option>
+        </select>
+      </label>
       <button class="write-button" type="button" :disabled="!generating && !modelAvailable" @click="emit('write')">
         <span aria-hidden="true">{{ generating ? '■' : '✦' }}</span>
         {{ generating ? 'Stop writing' : 'Write next' }}

@@ -13,6 +13,7 @@ import {
 import { migrateDraftData, DRAFT_SCHEMA_VERSION } from '~/utils/draftSchema'
 import { draftFileName, parseDraftFile, serializeDraftFile } from '~/utils/draftFile'
 import { downloadStory } from '~/utils/storyExport'
+import { countParagraphs, limitParagraphs, normalizeParagraphCount } from '~/utils/paragraphLimit'
 import { applyFixesToStory, splitFeedback } from '~/utils/storyFixes'
 import type { Draft, FeedbackRevision, StoryChapter } from '~/types/storyWriter'
 import {
@@ -57,6 +58,7 @@ const defaults: Draft = {
   mode: 'instruct',
   temperature: 0.8,
   maxTokens: 300,
+  paragraphsToWrite: 0,
   numCtx: 4096,
   repeatPenalty: 1.1,
   writerParagraphs: 3,
@@ -167,6 +169,7 @@ export function useStoryWriter() {
 
   function applyDraftData(parsed: ReturnType<typeof migrateDraftData>) {
     Object.assign(draft, structuredClone(defaults), parsed)
+    draft.paragraphsToWrite = normalizeParagraphCount(draft.paragraphsToWrite)
     // Pending character proposals refer to the old entries.
     clearEvolution()
     // Pending summary re-map proposals refer to the old sections.
@@ -629,6 +632,7 @@ export function useStoryWriter() {
 
       if (context.lore) status.value = 'Writing…'
       else if (!loreText.trim()) status.value = 'Writing…'
+      const paragraphLimit = normalizeParagraphCount(draft.paragraphsToWrite)
       const request = makeStoryRequest({
         mode: draft.mode,
         prompt: draft.prompt,
@@ -637,36 +641,67 @@ export function useStoryWriter() {
         maxTokens: draft.maxTokens,
         numCtx: draft.numCtx,
         repeatPenalty: draft.repeatPenalty,
+        paragraphs: paragraphLimit,
       }, context)
+      // The model is asked for the paragraph count, but small models miscount, so the app also
+      // enforces it. Reaching the limit is a normal finish, not a user stop, so the stream gets its
+      // own controller: it follows the Stop button, and the limit can end it without looking like one.
+      const streamController = new AbortController()
+      const forwardStop = () => streamController.abort()
+      if (controller.signal.aborted) streamController.abort()
+      else controller.signal.addEventListener('abort', forwardStop, { once: true })
+      let reachedLimit = false
       // Show partial prose as it arrives so the user can monitor or stop generation without
       // waiting for a complete response.
       const appendGeneratedText = (text: string) => {
+        if (reachedLimit) return
         generatedText += text
+        if (paragraphLimit) {
+          const limited = limitParagraphs(generatedText, paragraphLimit)
+          if (limited.reached) {
+            generatedText = limited.text
+            reachedLimit = true
+            streamController.abort()
+          }
+        }
         activeChapter.value.story = baseStory + separator + generatedText
       }
-      if (request.kind === 'generate') {
-        await ollamaClient.streamGenerate({
-          label: 'Write next (continue mode)',
-          model: draft.model,
-          prompt: request.prompt,
-          options: request.options,
-          signal: controller.signal,
-        }, appendGeneratedText)
-      } else {
-        await ollamaClient.streamChat({
-          label: 'Write next',
-          model: draft.model,
-          messages: request.messages,
-          options: request.options,
-          signal: controller.signal,
-        }, appendGeneratedText)
+      try {
+        if (request.kind === 'generate') {
+          await ollamaClient.streamGenerate({
+            label: 'Write next (continue mode)',
+            model: draft.model,
+            prompt: request.prompt,
+            options: request.options,
+            signal: streamController.signal,
+          }, appendGeneratedText)
+        } else {
+          await ollamaClient.streamChat({
+            label: 'Write next',
+            model: draft.model,
+            messages: request.messages,
+            options: request.options,
+            signal: streamController.signal,
+          }, appendGeneratedText)
+        }
+      } catch (cause) {
+        if (!(reachedLimit && cause instanceof Error && cause.name === 'AbortError')) throw cause
+      } finally {
+        controller.signal.removeEventListener('abort', forwardStop)
       }
 
       canUndo.value = activeChapter.value.story !== baseStory
       if (generatedText.trim()) {
-        status.value = omittedLoreEntries
-          ? `Writing complete (${omittedLoreEntries} selected lore entr${omittedLoreEntries === 1 ? 'y did' : 'ies did'} not fit the generation budget)`
-          : 'Writing complete'
+        const written = countParagraphs(generatedText)
+        const notes = [
+          paragraphLimit && !reachedLimit && written < paragraphLimit
+            ? `wrote ${written} of ${paragraphLimit} paragraphs; the model stopped or reached Max tokens`
+            : '',
+          omittedLoreEntries
+            ? `${omittedLoreEntries} selected lore entr${omittedLoreEntries === 1 ? 'y did' : 'ies did'} not fit the generation budget`
+            : '',
+        ].filter(Boolean)
+        status.value = notes.length ? `Writing complete (${notes.join('; ')})` : 'Writing complete'
       }
       if (!generatedText.trim()) status.value = 'The model returned no text.'
     } catch (cause) {
