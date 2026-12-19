@@ -59,6 +59,8 @@ const defaults: Draft = {
   temperature: 0.8,
   maxTokens: 300,
   paragraphsToWrite: 0,
+  storyTitle: '',
+  storyAuthor: '',
   numCtx: 4096,
   repeatPenalty: 1.1,
   writerParagraphs: 3,

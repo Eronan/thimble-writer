@@ -16,6 +16,9 @@ export type StoryChapter = {
 
 export type Draft = {
   schemaVersion: number
+  // Shown on the reading view's title page; both are optional.
+  storyTitle: string
+  storyAuthor: string
   synopsisSections: ContextSection[]
   guidanceSections: ContextSection[]
   // Ids of context entries unticked for the next scene. Stored as exclusions so new entries
