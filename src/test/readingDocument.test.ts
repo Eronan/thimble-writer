@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildReadingDocument, READING_WORDS_PER_MINUTE } from '../app/utils/readingDocument.ts'
-import { bookMetrics, clampView, pageLabel, scrollLeftForView, viewAfterReflow, viewOfOffset } from '../app/utils/bookPaging.ts'
+import { bookMetrics, chapterAtScroll, clampView, pageLabel, scrollLeftForView, viewAfterReflow, viewOfOffset } from '../app/utils/bookPaging.ts'
 import { defaultReadingPrefs, normalizeReadingPrefs, READER_FONT_SCALES } from '../app/utils/readingPrefs.ts'
 
 const chapter = (id: string, title: string, story: string) => ({ id, title, story })
@@ -99,4 +99,21 @@ test('reading preferences fall back to defaults for anything unusable', () => {
   assert.deepEqual(normalizeReadingPrefs({ mode: 'x', theme: 5, paper: null, scope: {}, fontStep: 1.5 }), defaultReadingPrefs)
   assert.equal(normalizeReadingPrefs({ fontStep: 99 }).fontStep, READER_FONT_SCALES.length - 1)
   assert.equal(normalizeReadingPrefs({ fontStep: -4 }).fontStep, 0)
+})
+
+test('scroll mode: the current chapter is the last one that has reached the reading line', () => {
+  assert.equal(chapterAtScroll([300, 1500, 2700], 80), 0)
+  assert.equal(chapterAtScroll([-1400, 100, 1300], 80), 0)
+  assert.equal(chapterAtScroll([-1400, 60, 1300], 80), 1)
+  assert.equal(chapterAtScroll([-2800, -1500, -200], 80), 2)
+  assert.equal(chapterAtScroll([], 80), 0)
+})
+
+test('a spread with a gutter still turns pages by exactly one window plus the gap', () => {
+  // 1000px window, 80px gutter: each page is 460px wide.
+  const metrics = bookMetrics({ viewportWidth: 1000, scrollWidth: 4 * 460 + 3 * 80, gap: 80, columns: 2 })
+  assert.deepEqual(metrics, { step: 1080, views: 2, pages: 4, columns: 2 })
+  // The third page (first of the second spread) begins at 2 * (460 + 80), which is one step.
+  assert.equal(scrollLeftForView(1, metrics.step), 2 * (460 + 80))
+  assert.equal(bookMetrics({ viewportWidth: 1000, scrollWidth: 5 * 460 + 4 * 80, gap: 80, columns: 2 }).views, 3)
 })

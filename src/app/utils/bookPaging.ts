@@ -49,3 +49,15 @@ export function pageLabel(view: number, metrics: BookMetrics): string {
   const last = Math.min(metrics.pages, first + metrics.columns - 1)
   return first >= last ? `Page ${first} of ${metrics.pages}` : `Pages ${first}–${last} of ${metrics.pages}`
 }
+
+// Scroll mode: which chapter the reader is in. `tops` are the chapters' distances from the top of
+// the window, in order; the current chapter is the last one that has reached `line` (a little below
+// the top, so a chapter counts as current just before its heading touches the edge).
+export function chapterAtScroll(tops: number[], line: number): number {
+  let found = 0
+  for (let index = 0; index < tops.length; index++) {
+    if (tops[index]! <= line) found = index
+    else break
+  }
+  return found
+}

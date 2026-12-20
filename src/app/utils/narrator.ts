@@ -18,6 +18,13 @@ export function isFirstPerson(story: string): boolean {
   return hits / words.length >= FIRST_PERSON_RATE
 }
 
+// True when the narration (not the dialogue) of this passage uses "I", "me", "my" and so on.
+// Unlike isFirstPerson this judges one paragraph, so it has no minimum length.
+export function hasFirstPersonNarration(paragraph: string): boolean {
+  const words = withoutDialogue(paragraph).replace(/[’]/g, "'").match(/[\p{L}\p{N}']+/gu) ?? []
+  return words.some(word => FIRST_PERSON_WORDS.has(word.toLowerCase()))
+}
+
 type NarratorCandidate = { name: string; characterType?: string }
 
 // A character typed as the narrator wins; otherwise the one and only protagonist. Two candidates

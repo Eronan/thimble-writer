@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import type { EvolutionProposal } from '~/composables/useCharacterEvolution'
 import { evaluateEvolutionChanges, findMentionedCharacters, type EvolutionState } from '~/utils/characterEvolution'
+import { isFirstPerson, narratorHint, resolveNarrator } from '~/utils/narrator'
 import type { StoryChapter } from '~/types/storyWriter'
 import type { LoreNote } from '~/utils/loreWorkspace'
 
@@ -37,6 +38,11 @@ const chosenIds = ref(new Set<string>())
 
 const chapter = computed(() => props.chapters.find(item => item.id === chapterId.value))
 const mentions = computed(() => findMentionedCharacters(chapter.value?.story ?? '', props.characters))
+// A first-person chapter with no identifiable narrator cannot be matched to anyone by name.
+const needsNarrator = computed(() => {
+  const story = chapter.value?.story ?? ''
+  return isFirstPerson(story) && !resolveNarrator(props.characters)
+})
 
 // Whoever the chapter names starts out ticked; the writer decides from there.
 watch([chapterId, () => props.characters.length], () => {
@@ -134,6 +140,7 @@ const stateLabel: Record<Exclude<EvolutionState, 'ready'>, string> = {
         <fieldset class="evolution-characters">
           <legend>Characters to review</legend>
           <p v-if="!characters.length" class="evolution-muted">Add characters below to evolve them.</p>
+          <p v-else-if="needsNarrator" class="evolution-muted">{{ narratorHint }}</p>
           <label
             v-for="character in characters"
             :key="character.id"

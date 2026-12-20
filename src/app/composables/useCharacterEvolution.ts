@@ -5,6 +5,7 @@ import {
   applyEvolutionChanges,
   buildEvolutionRequest,
   describeEvolutionSkips,
+  narratorForChapter,
   evolutionResponseFormat,
   parseEvolutionResponse,
   validateEvolutionChanges,
@@ -71,6 +72,7 @@ export function useCharacterEvolution(options: CharacterEvolutionOptions) {
     note.value = ''
     const abort = new AbortController()
     controller.value = abort
+    const narrator = narratorForChapter(chapter.story, draft.characters)
     const skipped: EvolutionSkips = { evidence: 0, unmatched: 0, duplicate: 0, size: 0, limit: 0 }
     let proposed = 0
     let charactersWithChanges = 0
@@ -90,6 +92,7 @@ export function useCharacterEvolution(options: CharacterEvolutionOptions) {
             chapterStory: chapter.story,
             summaries: chapter.summaries,
             numCtx: draft.numCtx,
+            narrator,
           })
           if (!request) {
             notMentioned++

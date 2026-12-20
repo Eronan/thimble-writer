@@ -1,4 +1,5 @@
 import { evolutionBudget } from './contextBudget.ts'
+import { hasFirstPersonNarration, isFirstPerson, resolveNarrator } from './narrator.ts'
 import type { LoreNote } from './loreWorkspace.ts'
 import { paragraphsWithOffsets, type StorySectionSummary } from './storySections.ts'
 import { selectSummaryContext } from './storySummary.ts'
@@ -37,19 +38,31 @@ export function nameMatcher(name: string): RegExp | null {
   return new RegExp(`(?<![\\p{L}\\p{N}_])(?:${alternatives.join('|')})(?![\\p{L}\\p{N}_])`, 'iu')
 }
 
-export function mentionParagraphs(story: string, name: string): string[] {
+// In a first-person chapter the narrator is almost never named, so name matching alone finds
+// nothing for them. Who "I" is comes from the characters' types (see resolveNarrator); null when
+// the chapter is not first person or nobody is clearly the narrator.
+export function narratorForChapter(story: string, characters: Array<{ name: string; characterType?: string }>): string | null {
+  return isFirstPerson(story) ? resolveNarrator(characters) : null
+}
+
+const sameName = (left: string, right: string | null | undefined) => Boolean(right) && left.trim().toLowerCase() === right!.trim().toLowerCase()
+
+// Paragraphs that name the character or, for the narrator, speak as "I".
+export function mentionParagraphs(story: string, name: string, narrator: string | null = null): string[] {
   const matcher = nameMatcher(name)
-  if (!matcher) return []
+  const speaksAsI = sameName(name, narrator)
+  if (!matcher && !speaksAsI) return []
   return paragraphsWithOffsets(story)
     .map(paragraph => paragraph.text.trim())
-    .filter(text => matcher.test(text))
+    .filter(text => Boolean(text) && ((matcher?.test(text) ?? false) || (speaksAsI && hasFirstPersonNarration(text))))
 }
 
 // character id -> number of paragraphs that mention them (characters never mentioned are absent)
 export function findMentionedCharacters(story: string, characters: LoreNote[]): Map<string, number> {
   const found = new Map<string, number>()
+  const narrator = narratorForChapter(story, characters)
   for (const character of characters) {
-    const count = mentionParagraphs(story, character.name).length
+    const count = mentionParagraphs(story, character.name, narrator).length
     if (count) found.set(character.id, count)
   }
   return found
@@ -95,6 +108,8 @@ export type EvolutionRequestInput = {
   chapterStory: string
   summaries: StorySectionSummary[]
   numCtx: number
+  // Who "I" is when the chapter is first person (see narratorForChapter).
+  narrator?: string | null
 }
 
 export type EvolutionRequest = {
@@ -118,13 +133,17 @@ function characterEntry(character: LoreNote): string {
 // The model sees the entry, the chapter's summaries for orientation, and only the paragraphs that
 // mention the character, newest first when space runs out (older events are in the summaries).
 export function buildEvolutionRequest(input: EvolutionRequestInput): EvolutionRequest | null {
-  const mentions = mentionParagraphs(input.chapterStory, input.character.name)
+  const mentions = mentionParagraphs(input.chapterStory, input.character.name, input.narrator)
   if (!mentions.length) return null
+  const name = input.character.name.trim()
+  const narratorLine = sameName(name, input.narrator)
+    ? `Narrator: this chapter is told in first person by ${name}. In the passages, "I", "me" and "my" mean ${name}. Write new text about ${name} in the third person, using the name, never "I".`
+    : ''
 
   const budget = evolutionBudget(input.numCtx)
   const entry = `Character entry:\n${characterEntry(input.character)}`
   const closing = 'Propose changes to the entry based on this chapter.'
-  const fixed = evolutionSystem.length + entry.length + closing.length + 160
+  const fixed = evolutionSystem.length + entry.length + closing.length + narratorLine.length + 160
   const remaining = budget.inputChars - fixed
   if (remaining < 200) {
     throw new RangeError('This character entry is too large for the model context. Shorten it or increase the context size.')
@@ -154,8 +173,9 @@ export function buildEvolutionRequest(input: EvolutionRequestInput): EvolutionRe
 
   const user = [
     entry,
+    narratorLine,
     summaryBlock,
-    `Chapter passages mentioning ${input.character.name.trim()} (verbatim, in story order):\n${kept.join('\n\n')}`,
+    `Chapter passages ${narratorLine ? `narrated by or mentioning ${name}` : `mentioning ${name}`} (verbatim, in story order):\n${kept.join('\n\n')}`,
     closing,
   ].filter(Boolean).join('\n\n')
   return {

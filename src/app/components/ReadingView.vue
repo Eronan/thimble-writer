@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import type { StoryChapter } from '~/types/storyWriter'
 import {
   bookMetrics,
+  chapterAtScroll,
   clampView,
   pageLabel,
   scrollLeftForView,
@@ -102,13 +103,35 @@ async function measure() {
   showView(kept, false)
 }
 
+// ---- Scroll mode: the page scrolls, so follow which chapter is on screen ----------------------
+
+// A chapter counts as current once its heading is within about this far of the top, under the
+// sticky chapter bar.
+const SCROLL_LINE = 90
+let scrollFrame = 0
+
+function updateScrollChapter() {
+  scrollFrame = 0
+  if (prefs.mode !== 'scroll') return
+  const chapters = Array.from(document.querySelectorAll<HTMLElement>('.reader-scroll [data-chapter-id]'))
+  if (!chapters.length) return
+  const index = chapterAtScroll(chapters.map(chapter => chapter.getBoundingClientRect().top), SCROLL_LINE)
+  currentChapterId.value = chapters[index]?.dataset.chapterId ?? ''
+}
+
+function onScroll() {
+  if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScrollChapter)
+}
+
 const next = () => showView(view.value + 1, true)
 const previous = () => showView(view.value - 1, true)
 
 function jumpToChapter(id: string) {
   if (!id) return
   if (prefs.mode === 'scroll') {
-    document.getElementById(`reader-chapter-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const calm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    document.getElementById(`reader-chapter-${id}`)?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' })
+    currentChapterId.value = id
     return
   }
   const target = pagesEl.value?.querySelector<HTMLElement>(`[data-chapter-id="${id.replace(/"/g, '\\"')}"]`)
@@ -210,6 +233,7 @@ onMounted(() => {
   // Lets the print stylesheet hide everything except the document while this view is open.
   document.body.classList.add('reading-active')
   window.addEventListener('keydown', onKey)
+  window.addEventListener('scroll', onScroll, { passive: true })
   applyPaper()
   document.fonts?.ready.then(() => { void measure() })
 })
@@ -217,6 +241,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   observer?.disconnect()
   window.removeEventListener('keydown', onKey)
+  window.removeEventListener('scroll', onScroll)
+  if (scrollFrame) cancelAnimationFrame(scrollFrame)
   document.body.classList.remove('reading-active')
   pageStyle?.remove()
   pageStyle = null
@@ -235,6 +261,7 @@ watch([() => prefs.mode, () => prefs.fontStep, () => prefs.scope, doc, prefsRead
     await measure()
   } else {
     observer?.disconnect()
+    updateScrollChapter()
   }
 }, { flush: 'post' })
 
@@ -310,11 +337,21 @@ const larger = () => { prefs.fontStep = Math.min(READER_FONT_SCALES.length - 1, 
       Nothing to read yet. Write some story text in the Story Generator and it will appear here, laid out like a book.
     </p>
 
-    <div v-else-if="prefs.mode === 'scroll'" class="reader-scroll">
-      <article class="reader-sheet reader-document" aria-label="Story text">
-        <ReaderDocument :doc="doc" />
-      </article>
-    </div>
+    <template v-else-if="prefs.mode === 'scroll'">
+      <div v-if="doc.chapters.length > 1" class="reader-scroll-nav">
+        <label class="reader-select">
+          <span class="sr-only">Go to chapter</span>
+          <select :value="currentChapterId || doc.chapters[0]?.id" aria-label="Go to chapter" @change="jumpToChapter(($event.target as HTMLSelectElement).value)">
+            <option v-for="chapter in doc.chapters" :key="chapter.id" :value="chapter.id">{{ chapter.title }}</option>
+          </select>
+        </label>
+      </div>
+      <div class="reader-scroll">
+        <article class="reader-sheet reader-document" aria-label="Story text">
+          <ReaderDocument :doc="doc" />
+        </article>
+      </div>
+    </template>
 
     <div v-else class="reader-book">
       <div class="reader-frame">

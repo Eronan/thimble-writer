@@ -8,6 +8,7 @@ import {
   evolutionSystem,
   findMentionedCharacters,
   findNormalized,
+  narratorForChapter,
   mentionParagraphs,
   nameMatcher,
   parseEvolutionResponse,
@@ -229,4 +230,40 @@ test('evidence still matches when the model drops punctuation or elides the midd
   const elided = findNormalized(text, 'I lost two fingers ... on that rope')!
   assert.ok(text.slice(elided.start, elided.end).includes('fingers'))
   assert.equal(findNormalized(text, 'she never lost anything at all'), null)
+})
+
+const firstPersonChapter = [
+  'I pushed the door open and stepped inside. The corridor stretched on into the dark while water dripped from the ceiling and the air smelled of rust and old smoke.',
+  'My hands shook as I reached for the lamp. The corridor stretched on into the dark while water dripped from the ceiling and the air smelled of rust and old smoke.',
+  '"I told you I would come," Tom said. The corridor stretched on into the dark while water dripped from the ceiling.',
+  'Tom laughed at the door. The corridor stretched on into the dark while water dripped from the ceiling and the air smelled of rust.',
+  'I lost two fingers on that rope, and I will never forget it. The corridor stretched on into the dark while water dripped from the ceiling.',
+].join('\n\n')
+const narrated = [{ id: 'm', name: 'Mara Voss', details: '', characterType: 'Narrator' }, { id: 't', name: 'Tom', details: '' }] as Parameters<typeof findMentionedCharacters>[1]
+
+test('in a first-person chapter the narrator is found by "I", not by name', () => {
+  assert.equal(narratorForChapter(firstPersonChapter, narrated), 'Mara Voss')
+  const found = findMentionedCharacters(firstPersonChapter, narrated)
+  // Narration with "I" counts; Tom\'s quoted "I" and a paragraph with no "I" do not.
+  assert.equal(found.get('m'), 3)
+  assert.equal(found.get('t'), 2)
+  assert.equal(mentionParagraphs(firstPersonChapter, 'Tom', 'Mara Voss').length, 2)
+})
+
+test('without an identifiable narrator, or in third person, nothing changes', () => {
+  const nobody = [{ id: 'm', name: 'Mara Voss', details: '' }, { id: 't', name: 'Tom', details: '' }] as typeof narrated
+  assert.equal(narratorForChapter(firstPersonChapter, nobody), null)
+  assert.equal(findMentionedCharacters(firstPersonChapter, nobody).has('m'), false)
+  assert.equal(narratorForChapter(chapter, narrated), null)
+})
+
+test('the request tells the model who "I" is and asks for third-person text', () => {
+  const request = buildEvolutionRequest({ character: narrated[0]!, chapterStory: firstPersonChapter, summaries: [], numCtx: 4096, narrator: 'Mara Voss' })!
+  const user = request.messages[1]?.content ?? ''
+  assert.match(user, /told in first person by Mara Voss/)
+  assert.match(user, /"I", "me" and "my" mean Mara Voss/)
+  assert.match(user, /I lost two fingers/)
+  assert.doesNotMatch(user, /Tom laughed/)
+  const other = buildEvolutionRequest({ character: narrated[1]!, chapterStory: firstPersonChapter, summaries: [], numCtx: 4096, narrator: 'Mara Voss' })!
+  assert.doesNotMatch(other.messages[1]?.content ?? '', /told in first person/)
 })

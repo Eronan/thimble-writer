@@ -2734,6 +2734,65 @@ h1 {
     border-color: #779879;
     box-shadow: 0 0 0 2px #78916c35;
   }
+
+  // Evolve characters (the cards and controls hard-code light colors above).
+  .evolution-chapter,
+  .evolution-characters legend {
+    color: #c1cbc0;
+  }
+  .evolution-chapter select {
+    border-color: #3b463d;
+    background: #171d19;
+    color: #d5dfd5;
+  }
+  .evolution-characters {
+    border-color: #39443b;
+  }
+  .evolution-group-actions button {
+    border-color: #3a473c;
+    background: #252e27;
+    color: #c1cbc0;
+  }
+  .evolution-card {
+    border-color: #3a473c;
+    background: #252e27;
+  }
+  .evolution-badge {
+    background: rgba(130, 167, 130, 0.22);
+  }
+  .evolution-badge-field {
+    background: rgba(160, 170, 160, 0.16);
+  }
+  .evolution-card textarea {
+    border-color: #3b463d;
+    background: #171d19;
+    color: #d5dfd5;
+  }
+  .evolution-card textarea:focus {
+    border-color: #779879;
+    outline: none;
+  }
+  .evolution-evidence {
+    border-left-color: #4a5a4d;
+    color: #b4bfb3;
+  }
+  .evolution-apply {
+    border-color: #3f5a43;
+    background: #263529;
+    color: #cfe3cb;
+  }
+  .evolution-apply:hover:not(:disabled) {
+    background: #2d4031;
+  }
+  // The shared added/removed diff rows sit on a dark card here and in the feedback panel.
+  .fix-removed {
+    background: #382824;
+    color: #e2d6d2;
+  }
+  .fix-added {
+    background: #263529;
+    color: #d8e4d5;
+  }
 }
 
 // Story view switch, the Changes view, and the Developer log.
@@ -3270,11 +3329,31 @@ h1 {
 .reader-page-label {
   white-space: nowrap;
 }
-// Inside the book the dropdown follows the reader's theme instead of the app's.
-.reader-book-nav .reader-select select {
+// Inside the book (and the scroll view's chapter bar) the dropdown follows the reader's theme
+// instead of the app's.
+.reader-book-nav .reader-select select,
+.reader-scroll-nav .reader-select select {
   border-color: var(--reader-rule);
   background: var(--reader-bg);
   color: var(--reader-ink);
+}
+// Scroll mode: a thin bar that stays at the top while the story scrolls underneath it.
+.reader-scroll-nav {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 18px;
+  border-bottom: 1px solid var(--reader-rule);
+  background: var(--reader-bg);
+}
+.reader-scroll-nav .reader-select select {
+  max-width: min(100%, 22rem);
+}
+.reader-mode-scroll .reader-chapter {
+  // Keeps a chapter's heading clear of the sticky bar when jumping to it.
+  scroll-margin-top: 56px;
 }
 
 // Printing or saving as PDF: only the document, flowing normally, one chapter per new page.
@@ -3300,6 +3379,7 @@ h1 {
     color: #000;
   }
   body.reading-active .reader-toolbar,
+  body.reading-active .reader-scroll-nav,
   body.reading-active .reader-book-nav,
   body.reading-active .reader-empty {
     display: none !important;
@@ -3404,6 +3484,9 @@ h1 {
 .reader-fullscreen.reader-mode-book {
   // The spread's A3 ratio is calculated independently of the navigation row.
   --spread-height: min(calc(100dvh - 190px), calc((100vw - 36px) * 297 / 420));
+  // The outer margin of every page. The gutter between the two pages is twice this, so each
+  // page has the same margin on both sides and text never runs into the centre rule.
+  --page-margin-x: clamp(14px, 3vw, 40px);
   align-items: center;
   overflow-x: hidden;
   overflow-y: auto;
@@ -3429,7 +3512,7 @@ h1 {
   min-height: 0;
   // Crucial: keep the page margins INSIDE the A3 spread instead of adding 96px
   // to a 100%-wide frame, which made the right page overflow and clip.
-  padding: clamp(12px, 2.5vw, 32px) clamp(14px, 3vw, 40px);
+  padding: clamp(12px, 2.5vw, 32px) var(--page-margin-x);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16), 0 14px 44px rgba(0, 0, 0, 0.12);
 }
 .reader-fullscreen.reader-mode-book .reader-pages {
@@ -3437,7 +3520,9 @@ h1 {
   width: 100%;
   height: 100%;
   min-width: 0;
-  column-gap: 0;
+  // A real gutter: the rule sits in the middle of it. A page turn moves by one window plus this
+  // gap (see bookMetrics), so the next spread still starts exactly on a page edge.
+  column-gap: calc(var(--page-margin-x) * 2);
   column-rule: 1px solid var(--reader-rule);
 }
 .reader-fullscreen.reader-mode-book .reader-book-nav {
@@ -3454,6 +3539,7 @@ h1 {
   }
   .reader-fullscreen.reader-mode-book {
     --spread-height: min(calc(100dvh - 190px), calc((100vw - 20px) * 297 / 420));
+    --page-margin-x: 12px;
   }
   .reader-fullscreen.reader-mode-book .reader-book {
     width: min(calc(100vw - 20px), calc(var(--spread-height) * 420 / 297));
