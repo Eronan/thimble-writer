@@ -15,7 +15,8 @@ export const MIN_PROOFREAD_OUTPUT_TOKENS = 1200
 export const PROOFREAD_OUTPUT_HEADROOM_TOKENS = 256
 export const CHAPTER_SYNOPSIS_OUTPUT_TOKENS = 500
 export const CHAPTER_SYNOPSIS_CONTEXT_RESERVE_TOKENS = 300
-export const EVOLUTION_OUTPUT_TOKENS = 500
+export const EVOLUTION_OUTPUT_TOKENS = 1000
+export const EVOLUTION_OUTPUT_CONTEXT_SHARE = 0.4
 export const EVOLUTION_CONTEXT_RESERVE_TOKENS = 250
 export const SUMMARY_CONTEXT_SHARE = 0.2
 export const SUMMARY_REFERENCE_SHARE = 0.2
@@ -50,7 +51,14 @@ export function summaryRequestBudget(contextTokens: number) {
 }
 
 export function evolutionBudget(contextTokens: number) {
-  const outputTokens = Math.min(EVOLUTION_OUTPUT_TOKENS, Math.max(1, contextTokens - 300))
+  // Up to five changes, each with a quote and new text, is roughly 600-900 tokens of JSON. A reply
+  // that runs out of tokens is cut off mid-object and cannot be used, so leave real room for it,
+  // while never letting the reply take more than a share of a small context window.
+  const outputTokens = Math.max(1, Math.min(
+    EVOLUTION_OUTPUT_TOKENS,
+    Math.floor(contextTokens * EVOLUTION_OUTPUT_CONTEXT_SHARE),
+    contextTokens - 300,
+  ))
   return {
     outputTokens,
     inputChars: charsForContextBudget(contextTokens, outputTokens, EVOLUTION_CONTEXT_RESERVE_TOKENS),

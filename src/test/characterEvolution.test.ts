@@ -11,6 +11,7 @@ import {
   mentionParagraphs,
   nameMatcher,
   parseEvolutionResponse,
+  salvageChangeObjects,
   validateEvolutionChanges,
   type EvolutionTarget,
   type RawEvolutionChange,
@@ -131,7 +132,7 @@ test('additions already present, overlong text, repeats and extras beyond the li
   const fields = { details: 'A navigator. Lost two fingers on her left hand.', appearance: '' }
   const dup = validateEvolutionChanges(fields, chapter, [raw({ new: 'lost two fingers on her left hand.' })])
   assert.equal(dup.skipped.duplicate, 1)
-  const long = validateEvolutionChanges(fields, chapter, [raw({ new: 'x'.repeat(401) })])
+  const long = validateEvolutionChanges(fields, chapter, [raw({ new: 'x'.repeat(601) })])
   assert.equal(long.skipped.size, 1)
   const many = validateEvolutionChanges({ details: '', appearance: '' }, chapter,
     Array.from({ length: 8 }, (_, index) => raw({ new: `Distinct fact number ${index}.` })))
@@ -198,4 +199,34 @@ test('overlapping selected edits conflict and only the earlier one applies', () 
     { ...changes[0]!, selected: true }, { ...changes[1]!, selected: false },
   ])
   assert.equal(oneSelected.get('narrow'), 'ready')
+})
+
+test('a reply cut off mid-object keeps the changes that finished', () => {
+  const one = '{"field":"details","op":"add","old":"","new":"Lost two fingers.","reason":"Storm injury","evidence":"I lost two fingers"}'
+  const cut = `{"changes":[${one},{"field":"appearance","op":"add","old":"","new":"A scar acro`
+  const parsed = parseEvolutionResponse(cut)
+  assert.equal(parsed.changes.length, 1)
+  assert.equal(parsed.truncated, true)
+  assert.equal(parseEvolutionResponse(`{"changes":[${one}]}`).truncated, false)
+  assert.throws(() => parseEvolutionResponse('{"changes":[{"field":"details","op":"ad'), /cut off/)
+  // braces and quotes inside strings do not confuse the scan
+  const tricky = '{"changes":[{"field":"details","op":"add","old":"","new":"Says \\"}\\" a lot.","reason":"Quirk","evidence":"x"},{"fi'
+  assert.equal(salvageChangeObjects(tricky)?.length, 1)
+})
+
+test('code fences, think blocks and bare arrays are tolerated', () => {
+  const one = { field: 'details', op: 'add', old: '', new: 'Lost two fingers.', reason: 'Storm injury', evidence: 'I lost two fingers' }
+  const body = JSON.stringify({ changes: [one] })
+  assert.equal(parseEvolutionResponse('```json\n' + body + '\n```').changes.length, 1)
+  assert.equal(parseEvolutionResponse('<think>hmm {"changes": []}</think>' + body).changes.length, 1)
+  assert.equal(parseEvolutionResponse(JSON.stringify([one])).changes.length, 1)
+})
+
+test('evidence still matches when the model drops punctuation or elides the middle', () => {
+  const text = 'Mara said, “I lost two fingers — both of them — on that rope.” Then she left.'
+  const loose = findNormalized(text, 'I lost two fingers both of them on that rope')!
+  assert.ok(text.slice(loose.start, loose.end).startsWith('I lost two fingers'))
+  const elided = findNormalized(text, 'I lost two fingers ... on that rope')!
+  assert.ok(text.slice(elided.start, elided.end).includes('fingers'))
+  assert.equal(findNormalized(text, 'she never lost anything at all'), null)
 })

@@ -76,6 +76,7 @@ export function useCharacterEvolution(options: CharacterEvolutionOptions) {
     let charactersWithChanges = 0
     let quiet = 0
     let notMentioned = 0
+    let cutOff = 0
     let stopped = false
 
     try {
@@ -112,6 +113,7 @@ export function useCharacterEvolution(options: CharacterEvolutionOptions) {
             chapter.story,
             parsed.changes,
           )
+          if (parsed.truncated) cutOff++
           for (const key of Object.keys(skipped) as Array<keyof EvolutionSkips>) skipped[key] += validated.skipped[key]
           // A fresh run for the same character and chapter replaces its earlier pending proposals.
           proposals.value = proposals.value.filter(item => !(item.characterId === character.id && item.chapterId === chapter.id))
@@ -149,6 +151,7 @@ export function useCharacterEvolution(options: CharacterEvolutionOptions) {
       quiet && proposed ? `${quiet} had nothing lasting to record` : '',
       notMentioned ? `${notMentioned} not mentioned in the chapter` : '',
       dropped ? `dropped ${dropped}` : '',
+      cutOff ? `${cutOff} reply cut off, so only the finished suggestions were kept (run again for more)` : '',
       failures.value.length ? `${failures.value.length} failed` : '',
     ].filter(Boolean)
     status.value = stopped ? `Stopped. ${parts.join('; ')}` : parts.join('; ')

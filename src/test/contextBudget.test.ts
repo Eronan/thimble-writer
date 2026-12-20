@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  evolutionBudget,
   charsForContextBudget,
   allChapterStructureBudget,
   chapterSynopsisBudget,
@@ -56,4 +57,12 @@ test('lore selector and feedback context share their request allocation budgets'
     summaryChars: 25,
     loreChars: 26,
   })
+})
+
+test('evolution replies get room for five changes without crowding small contexts', () => {
+  assert.equal(evolutionBudget(4096).outputTokens, 1000)
+  assert.equal(evolutionBudget(2048).outputTokens, 819)
+  assert.ok(evolutionBudget(512).outputTokens <= 204)
+  const { outputTokens, inputChars } = evolutionBudget(4096)
+  assert.ok(inputChars <= (4096 - outputTokens) * 3.5)
 })

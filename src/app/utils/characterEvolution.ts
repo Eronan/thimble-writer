@@ -10,7 +10,7 @@ export type EvolutionFields = { details: string; appearance: string }
 export const EVOLUTION_FIELDS: EvolutionField[] = ['details', 'appearance']
 const EVOLUTION_OPS: EvolutionOp[] = ['add', 'replace', 'remove']
 export const MAX_CHANGES_PER_CHARACTER = 5
-export const MAX_NEW_TEXT_CHARS = 400
+export const MAX_NEW_TEXT_CHARS = 600
 export const MIN_EVIDENCE_CHARS = 8
 const MAX_EVIDENCE_DISPLAY_CHARS = 240
 
@@ -62,8 +62,8 @@ export const evolutionSystem = [
   'You update one character entry in a story bible after reading a chapter.',
   'Propose only lasting changes the chapter clearly shows: injuries or other lasting physical changes, new or changed relationships, new goals or motives, important knowledge gained or secrets learned, changes of status or role, and changes of appearance.',
   'Do not record what merely happened in a scene; scene events are tracked elsewhere. Do not repeat facts the entry already states.',
-  'Return a JSON object with a changes array of at most five changes. Each change has: field (details or appearance); op (add, replace, or remove); old (for replace or remove, the exact existing text being changed, copied from the entry; otherwise an empty string); new (for add or replace, the new concise text of one or two sentences; otherwise an empty string); reason (under 15 words); evidence (an exact quote of under 25 words copied from the chapter passages that shows the change).',
-  'Prefer add. Use replace only when the chapter contradicts or supersedes something in the entry, and copy old exactly. If nothing lasting changed, return an empty changes array.',
+  'Return a JSON object with a changes array of at most five changes. Each change has: field (details or appearance); op (add, replace, or remove); old (for replace or remove, the exact existing text being changed, copied from the entry; otherwise an empty string); new (for add or replace, one short sentence; otherwise an empty string); reason (under 10 words); evidence (an exact quote of under 15 words copied from the chapter passages that shows the change).',
+  'Prefer add. Use replace only when the chapter contradicts or supersedes something in the entry, and copy old exactly. Put the most important change first and keep every field brief. If nothing lasting changed, return an empty changes array.',
 ].join(' ')
 
 export const evolutionResponseFormat = {
@@ -181,13 +181,67 @@ export type RawEvolutionChange = {
   evidence: string
 }
 
-export function parseEvolutionResponse(response: string): { changes: RawEvolutionChange[]; skipped: number } {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(response.replace(/^\uFEFF/, '').trim())
-  } catch {
-    throw new Error('Ollama returned invalid structured character-evolution data.')
+// Models sometimes wrap the JSON in a code fence or put reasoning in <think> tags before it.
+function cleanReply(response: string): string {
+  let text = response.replace(/^\uFEFF/, '').replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '').trim()
+  const fenced = /^```(?:json)?\s*([\s\S]*?)(?:```\s*)?$/i.exec(text)
+  if (fenced) text = fenced[1]!.trim()
+  return text
+}
+
+// A reply that ran out of tokens ends mid-object. Every change that finished before the cut is
+// still a whole JSON object, so pick those out instead of throwing the entire reply away.
+export function salvageChangeObjects(text: string): unknown[] | null {
+  const key = /"changes"\s*:\s*\[/.exec(text)
+  if (!key) return null
+  const items: unknown[] = []
+  let depth = 0
+  let start = -1
+  let inString = false
+  let escaped = false
+  for (let index = key.index + key[0].length; index < text.length; index++) {
+    const char = text[index]!
+    if (inString) {
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') inString = true
+    else if (char === '{') {
+      if (depth === 0) start = index
+      depth++
+    } else if (char === '}' && depth > 0) {
+      depth--
+      if (depth === 0 && start !== -1) {
+        try {
+          items.push(JSON.parse(text.slice(start, index + 1)))
+        } catch {
+          // Not a usable object; skip it.
+        }
+        start = -1
+      }
+    } else if (char === ']' && depth === 0) break
   }
+  return items
+}
+
+export function parseEvolutionResponse(response: string): { changes: RawEvolutionChange[]; skipped: number; truncated: boolean } {
+  const text = cleanReply(response)
+  let parsed: unknown
+  let truncated = false
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    const recovered = salvageChangeObjects(text)
+    if (!recovered) throw new Error('Ollama returned invalid structured character-evolution data.')
+    if (!recovered.length) {
+      throw new Error('Ollama stopped before finishing its first suggestion (the reply was cut off). Try again, or use a larger context size.')
+    }
+    parsed = { changes: recovered }
+    truncated = true
+  }
+  if (Array.isArray(parsed)) parsed = { changes: parsed }
   if (!parsed || typeof parsed !== 'object' || !('changes' in parsed) || !Array.isArray(parsed.changes)) {
     throw new Error('Ollama returned character-evolution data without a changes list.')
   }
@@ -215,7 +269,7 @@ export function parseEvolutionResponse(response: string): { changes: RawEvolutio
       evidence: text('evidence'),
     })
   }
-  return { changes, skipped }
+  return { changes, skipped, truncated }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -223,13 +277,14 @@ export function parseEvolutionResponse(response: string): { changes: RawEvolutio
 
 // Lowercase, one space per whitespace run, straight quotes: enough that a model re-typing a quote
 // does not fail on trivia, while the match is still found in the actual chapter text.
-function normalizeWithMap(text: string): { text: string; map: number[] } {
+function normalizeWithMap(text: string, loose = false): { text: string; map: number[] } {
   let out = ''
   const map: number[] = []
   let lastWasSpace = true
   for (let index = 0; index < text.length; index++) {
     const char = text[index]!
-    if (/\s/.test(char)) {
+    // Loose mode also treats punctuation as a gap, so a quote that dropped a comma or dash still matches.
+    if (/\s/.test(char) || (loose && !/[\p{L}\p{N}]/u.test(char))) {
       if (!lastWasSpace) {
         out += ' '
         map.push(index)
@@ -247,13 +302,29 @@ function normalizeWithMap(text: string): { text: string; map: number[] } {
   return { text: out, map }
 }
 
-export function findNormalized(haystack: string, needle: string): { start: number; end: number } | null {
-  const target = normalizeWithMap(needle).text.trimEnd()
+function locateNormalized(haystack: string, needle: string, loose: boolean): { start: number; end: number } | null {
+  const target = normalizeWithMap(needle, loose).text.trimEnd()
   if (target.length < MIN_EVIDENCE_CHARS) return null
-  const source = normalizeWithMap(haystack)
+  const source = normalizeWithMap(haystack, loose)
   const at = source.text.indexOf(target)
   if (at === -1) return null
   return { start: source.map[at]!, end: source.map[at + target.length - 1]! + 1 }
+}
+
+// Exact (ignoring case, spacing and curly quotes) first. Small models often re-type a quote with
+// different punctuation or elide the middle with "...", so fall back to a punctuation-blind match,
+// then to the longest unbroken piece of an elided quote. Every match still lands in the real text.
+export function findNormalized(haystack: string, needle: string): { start: number; end: number } | null {
+  const exact = locateNormalized(haystack, needle, false)
+  if (exact) return exact
+  const loose = locateNormalized(haystack, needle, true)
+  if (loose) return loose
+  const pieces = needle.split(/…|\.{3}/).map(piece => piece.trim()).filter(Boolean)
+  if (pieces.length > 1) {
+    const longest = pieces.reduce((best, piece) => piece.length > best.length ? piece : best)
+    return locateNormalized(haystack, longest, true)
+  }
+  return null
 }
 
 const containsNormalized = (text: string, piece: string) => {
