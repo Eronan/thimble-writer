@@ -79,6 +79,27 @@ button {
   color: #898d82;
   font-weight: 500;
 }
+.header-navigation {
+  display: inline-flex;
+  align-items: center;
+  gap: 28px;
+  min-width: 0;
+}
+.header-read-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 120ms ease;
+}
+.header-read-link:hover,
+.header-read-link.router-link-active {
+  color: var(--green-dark);
+}
 .toolbar {
   display: flex;
   align-items: center;
@@ -2928,6 +2949,27 @@ h1 {
   line-height: 1.55;
 }
 // ---------------------------------------------------------------------------------------------
+// Standalone reader page.
+.reader-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.reader-home-link:hover {
+  color: var(--green-dark);
+  text-decoration: underline;
+}
+.reader-home-link span {
+  font-size: 17px;
+  line-height: 1;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Reading view: a long paper-like scroll, or a paginated book, and a print layout for either.
 
 .reading-view {
@@ -3243,12 +3285,12 @@ h1 {
     background: #fff !important;
     color: #000 !important;
   }
-  body.reading-active .writer {
+  body.reading-active .reader-page-shell {
     display: block;
     min-height: 0;
     padding: 0;
   }
-  body.reading-active .writer > :not(.reading-view) {
+  body.reading-active .reader-home-link {
     display: none !important;
   }
   body.reading-active .reading-view {
@@ -3292,9 +3334,17 @@ h1 {
     font-size: 11.5pt;
     line-height: 1.55;
   }
+  // The title page already ends on a page boundary. Starting the first chapter with
+  // another forced break creates an otherwise empty page in the printed document.
   body.reading-active .reader-chapter,
   body.reading-active .reader-pages .reader-chapter {
+    break-before: auto;
+    page-break-before: auto;
+  }
+  body.reading-active .reader-chapter + .reader-chapter,
+  body.reading-active .reader-pages .reader-chapter + .reader-chapter {
     break-before: page;
+    page-break-before: always;
   }
   body.reading-active .reader-chapter-heading,
   body.reading-active .reader-pages .reader-chapter:first-child .reader-chapter-heading {
@@ -3311,5 +3361,104 @@ h1 {
   }
   body.reading-active .reader-break::before {
     opacity: 0.8;
+  }
+}
+
+// The reader is a standalone, chrome-free route. Scroll mode is an uninterrupted document;
+// book mode is an A3 landscape spread, with one A4 page in each column.
+.reader-page-shell {
+  min-height: 100vh;
+  width: 100%;
+}
+.reader-fullscreen {
+  box-sizing: border-box;
+  min-height: 100vh;
+  height: 100dvh;
+  gap: 10px;
+  padding: 12px 18px;
+  overflow: hidden;
+}
+.reader-fullscreen .reader-toolbar {
+  flex: 0 0 auto;
+}
+.reader-fullscreen.reader-mode-scroll {
+  height: auto;
+  min-height: 100vh;
+  overflow: visible;
+  padding: 12px 0 0;
+}
+.reader-fullscreen.reader-mode-scroll .reader-scroll {
+  flex: 1 0 auto;
+  min-height: calc(100vh - 100px);
+  justify-content: stretch;
+  padding: 0;
+  border-radius: 0;
+  background: var(--reader-bg);
+}
+.reader-fullscreen.reader-mode-scroll .reader-sheet {
+  width: 100%;
+  max-width: none;
+  padding: 3.5rem clamp(1.5rem, 7vw, 9rem);
+  box-shadow: none;
+}
+.reader-fullscreen.reader-mode-book {
+  // The spread's A3 ratio is calculated independently of the navigation row.
+  --spread-height: min(calc(100dvh - 190px), calc((100vw - 36px) * 297 / 420));
+  align-items: center;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.reader-fullscreen.reader-mode-book .reader-book {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: min(calc(100vw - 36px), calc(var(--spread-height) * 420 / 297));
+  height: calc(var(--spread-height) + 48px);
+  min-height: 0;
+  flex: 0 0 auto;
+  padding: 0;
+  gap: 12px;
+  border-radius: 0;
+  background: var(--reader-desk);
+}
+.reader-fullscreen.reader-mode-book .reader-frame {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  // Crucial: keep the page margins INSIDE the A3 spread instead of adding 96px
+  // to a 100%-wide frame, which made the right page overflow and clip.
+  padding: clamp(12px, 2.5vw, 32px) clamp(14px, 3vw, 40px);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16), 0 14px 44px rgba(0, 0, 0, 0.12);
+}
+.reader-fullscreen.reader-mode-book .reader-pages {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  column-gap: 0;
+  column-rule: 1px solid var(--reader-rule);
+}
+.reader-fullscreen.reader-mode-book .reader-book-nav {
+  width: 100%;
+  min-height: 36px;
+  flex: 0 0 auto;
+}
+@media (max-width: 700px) {
+  .reader-fullscreen {
+    padding: 10px;
+  }
+  .reader-fullscreen.reader-mode-scroll .reader-sheet {
+    padding: 2rem 1.25rem;
+  }
+  .reader-fullscreen.reader-mode-book {
+    --spread-height: min(calc(100dvh - 190px), calc((100vw - 20px) * 297 / 420));
+  }
+  .reader-fullscreen.reader-mode-book .reader-book {
+    width: min(calc(100vw - 20px), calc(var(--spread-height) * 420 / 297));
+  }
+  .reader-fullscreen.reader-mode-book .reader-frame {
+    padding: 12px;
   }
 }

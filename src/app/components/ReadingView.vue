@@ -27,8 +27,6 @@ const title = defineModel<string>('title', { required: true })
 const author = defineModel<string>('author', { required: true })
 
 const STORAGE_KEY = 'thimble-writer-reading'
-// At and above this width the book shows two pages side by side.
-const TWO_PAGE_MIN_WIDTH = 900
 
 // How you like to read lives in the browser, not in the story draft.
 const prefs = reactive<ReadingPrefs>({ ...defaultReadingPrefs })
@@ -85,7 +83,7 @@ function showView(index: number, smooth: boolean) {
 async function measure() {
   const el = pagesEl.value
   if (!el) return
-  const wanted = el.clientWidth >= TWO_PAGE_MIN_WIDTH ? 2 : 1
+  const wanted = 2
   if (wanted !== columnsPerView.value) {
     columnsPerView.value = wanted
     await nextTick()
@@ -246,7 +244,7 @@ const larger = () => { prefs.fontStep = Math.min(READER_FONT_SCALES.length - 1, 
 
 <template>
   <section
-    class="reading-view"
+    class="reading-view reader-fullscreen"
     :class="[`reader-theme-${prefs.theme}`, `reader-mode-${prefs.mode}`]"
     :style="{ '--reader-scale': String(scale) }"
     tabindex="-1"

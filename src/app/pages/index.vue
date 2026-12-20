@@ -69,7 +69,7 @@ const {
 } = useStoryWriter()
 
 const settingsOpen = ref(false)
-const activeWorkspace = ref<'lore' | 'story' | 'chapters' | 'read' | 'developer'>('lore')
+const activeWorkspace = ref<'lore' | 'story' | 'chapters' | 'developer'>('lore')
 const storyView = ref<'editor' | 'changes'>('editor')
 const workspacePreferenceReady = ref(false)
 const activeSummaryId = ref<string | null>(null)
@@ -80,7 +80,7 @@ const feedbackPanel = ref<{ focusInstruction: () => void } | null>(null)
 
 onMounted(() => {
   const savedWorkspace = localStorage.getItem('thimble-writer-workspace')
-  if (savedWorkspace === 'lore' || savedWorkspace === 'story' || savedWorkspace === 'chapters' || savedWorkspace === 'read' || savedWorkspace === 'developer') {
+  if (savedWorkspace === 'lore' || savedWorkspace === 'story' || savedWorkspace === 'chapters' || savedWorkspace === 'developer') {
     activeWorkspace.value = savedWorkspace
   }
   workspacePreferenceReady.value = true
@@ -156,12 +156,6 @@ function changeChapter(id: string) {
       >Story Generator</button>
       <button
         type="button"
-        :aria-pressed="activeWorkspace === 'read'"
-        :class="{ active: activeWorkspace === 'read' }"
-        @click="activeWorkspace = 'read'"
-      >Read</button>
-      <button
-        type="button"
         class="dev-tab"
         :aria-pressed="activeWorkspace === 'developer'"
         :class="{ active: activeWorkspace === 'developer' }"
@@ -220,14 +214,6 @@ function changeChapter(id: string) {
       @generate-all="generateAllChapterStructure"
       @add="addChapter"
       @remove="removeChapter"
-    />
-
-    <ReadingView
-      v-else-if="activeWorkspace === 'read'"
-      v-model:title="draft.storyTitle"
-      v-model:author="draft.storyAuthor"
-      :chapters="draft.chapters"
-      :active-chapter-id="draft.activeChapterId"
     />
 
     <DeveloperPanel v-else-if="activeWorkspace === 'developer'" />

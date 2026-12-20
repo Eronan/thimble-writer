@@ -25,10 +25,13 @@ function onFileChosen(event: Event) {
 
 <template>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="Thimble Writer home">
-      <span class="brand-mark" aria-hidden="true">T</span>
-      <span>Thimble <span class="brand-light">Writer</span></span>
-    </a>
+    <nav class="header-navigation" aria-label="Main navigation">
+      <a class="brand" href="/" aria-label="Thimble Writer home">
+        <span class="brand-mark" aria-hidden="true">T</span>
+        <span>Thimble <span class="brand-light">Writer</span></span>
+      </a>
+      <NuxtLink class="header-read-link" to="/reader">Read</NuxtLink>
+    </nav>
 
     <div class="toolbar">
       <span class="connection" :class="{ online: models.length > 0 }">
